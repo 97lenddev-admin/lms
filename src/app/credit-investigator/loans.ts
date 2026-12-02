@@ -43,6 +43,8 @@ export type InvestigatorLoan = {
   term: string;
   details?: Submission["details"];
   coMaker?: CoMakerDetails;
+  secondCoMaker?: CoMakerDetails;
+  requiresSecondCoMaker: boolean;
   recommendedAmount?: string;
   investigationId?: string;
   analysisData?: AnalysisData;
@@ -112,6 +114,7 @@ const collateralAges: Record<string, string> = {
 export function loanRowToInvestigatorLoan(
   row: InvestigatorLoanRow,
   coMaker?: CoMakerDetails,
+  secondCoMaker?: CoMakerDetails,
 ): InvestigatorLoan {
   const submission = loanRowToSubmission(row);
   const claimStatus = normalizeClaimStatus(row.claim_status);
@@ -134,6 +137,11 @@ export function loanRowToInvestigatorLoan(
       ...coMaker,
       idPicture: submission.details?.idPictures?.find(picture => picture.kind === "co_maker_2x2"),
     } : undefined,
+    secondCoMaker: secondCoMaker ? {
+      ...secondCoMaker,
+      idPicture: submission.details?.idPictures?.find(picture => picture.kind === "co_maker_2_2x2"),
+    } : undefined,
+    requiresSecondCoMaker: Boolean(row.coborrowers_2),
     recommendedAmount: text(row.recommended_amount),
     analysisData: {
       recommendedAmount: text(row.recommended_amount),

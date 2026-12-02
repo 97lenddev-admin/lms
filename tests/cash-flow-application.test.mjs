@@ -82,3 +82,15 @@ test("cash flow fields map to the verified loans table columns", () => {
     ],
   );
 });
+
+test("investigator cash flow displays daily net income values", () => {
+  const source = readFileSync(
+    new URL("../src/app/credit-investigator/analysis-pages.tsx", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(source, /Daily \{money\(value \/ 30\)\}/);
+  assert.match(source, /totalRow\("Net business income", netBusiness\)/);
+  assert.match(source, /totalRow\("Net household income", netHousehold\)/);
+  assert.match(source, /amountWithDaily\(available, "text-\[#e11d48\]"\)/);
+});

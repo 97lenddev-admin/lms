@@ -58,13 +58,15 @@ export type LoanRow = {
   reason_for_rejection: string | null;
   rejection_additional_details: string | null;
   revision_details: string | null;
+  coborrowers_2: boolean | null;
   created_at: string;
 };
 
 export const loanColumns =
-  "id, loan_id, first_name, middle_name, last_name, date_of_birth, civil_status, citizenship, gender, place_of_birth, permanent_address, permanent_barangay, permanent_city_town, permanent_zipcode, permanent_region, present_address, number_of_children, contact_number, children, businesses, gross_monthly_income, spouse_name, spouse_occupation, spouse_company, spouse_years_employed, spouse_monthly_income, nearest_relative_name, nearest_relative_contact_number, nearest_relative_address, real_and_personal_properties, health_declaration, gross_business_sales_1, gross_business_sales_2, gross_business_sales_3, raw_materials, utilities, business_rent, personnel, taxes, loan_payments, salaries, pensions, remittance, food, household_rent, school, income_utilities, medical, supporting_documents, id_pictures, loan_product, loan_amount, term, status, reason_for_rejection, rejection_additional_details, revision_details, created_at";
+  "id, loan_id, first_name, middle_name, last_name, date_of_birth, civil_status, citizenship, gender, place_of_birth, permanent_address, permanent_barangay, permanent_city_town, permanent_zipcode, permanent_region, present_address, number_of_children, contact_number, children, businesses, gross_monthly_income, spouse_name, spouse_occupation, spouse_company, spouse_years_employed, spouse_monthly_income, nearest_relative_name, nearest_relative_contact_number, nearest_relative_address, real_and_personal_properties, health_declaration, gross_business_sales_1, gross_business_sales_2, gross_business_sales_3, raw_materials, utilities, business_rent, personnel, taxes, loan_payments, salaries, pensions, remittance, food, household_rent, school, income_utilities, medical, supporting_documents, id_pictures, loan_product, loan_amount, term, status, reason_for_rejection, rejection_additional_details, revision_details, coborrowers_2, created_at";
 
 const statuses: SubmissionStatus[] = [
+  "Open",
   "Active",
   "Approved",
   "Pending",
@@ -130,7 +132,7 @@ export function idPictureDetails(value: unknown): IdPictureMetadata[] {
       Boolean(picture) &&
       typeof picture === "object" &&
       !Array.isArray(picture) &&
-      ["applicant_2x2", "co_maker_2x2"].includes(String(picture.kind)) &&
+      ["applicant_2x2", "co_maker_2x2", "co_maker_2_2x2"].includes(String(picture.kind)) &&
       typeof picture.name === "string" &&
       typeof picture.size === "string" &&
       typeof picture.path === "string"
@@ -202,6 +204,7 @@ export function loanRowToSubmission(
     rejectionReason: row.reason_for_rejection?.trim() || undefined,
     rejectionAdditionalDetails: row.rejection_additional_details?.trim() || undefined,
     revisionDetails: row.revision_details?.trim() || undefined,
+    requiresSecondCoMaker: Boolean(row.coborrowers_2),
     hasCoMaker: Boolean(coMaker),
     coMaker,
     details: {

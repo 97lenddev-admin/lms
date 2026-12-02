@@ -7,6 +7,10 @@ export type ClaimLoanResult =
   | { success: true; claimedAt: string }
   | { success: false; error: string };
 
+export type RequestSecondCoMakerResult =
+  | { success: true }
+  | { success: false; error: string };
+
 export type ForwardLoanResult =
   | { success: true }
   | { success: false; error: string };
@@ -378,6 +382,51 @@ export async function claimLoanSubmission(
 
   revalidatePath("/credit-investigator");
   return { success: true, claimedAt };
+}
+
+export async function requestSecondCoMaker(
+  loanId: string,
+): Promise<RequestSecondCoMakerResult> {
+  const normalizedLoanId = loanId.trim();
+  if (!isUuid(normalizedLoanId)) {
+    return { success: false, error: "Invalid loan submission." };
+  }
+
+  const { user, supabase } = await requireUserRole("Credit Investigator");
+  const { data, error } = await supabase
+    .from("loans")
+    .update({
+      coborrowers_2: true,
+      claim_status: "open",
+      claimed_by: null,
+    })
+    .eq("id", normalizedLoanId)
+    .eq("claimed_by", user.id)
+    .eq("claim_status", "claimed")
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    console.error("[credit-investigator] Unable to request a second co-maker", {
+      loanId: normalizedLoanId,
+      code: error.code,
+      message: error.message,
+    });
+    return {
+      success: false,
+      error: `Unable to request a second co-maker: ${error.message}`,
+    };
+  }
+  if (!data) {
+    return {
+      success: false,
+      error: "This loan is not claimed by you or is no longer available.",
+    };
+  }
+
+  revalidatePath("/credit-investigator");
+  revalidatePath("/credit-analyst");
+  return { success: true };
 }
 
 export async function forwardLoanForApproval(

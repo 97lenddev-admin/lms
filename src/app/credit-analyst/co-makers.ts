@@ -1,7 +1,10 @@
 import type { CoMakerDetails } from "./data";
 
 export type LoanCoMakerRow = {
+  id?: string;
   loan_id: string;
+  co_maker_number?: number | null;
+  created_at?: string;
   full_name: string;
   date_of_birth: string | null;
   civil_status: string | null;
@@ -32,6 +35,9 @@ export type LoanCoMakerRow = {
 
 export const coMakerColumns =
   "loan_id, full_name, date_of_birth, civil_status, citizenship, gender, place_of_birth, contact_number, email, relationship_to_borrower, home_address, present_address, present_address_status, barangay, city_town, zip_code, region, provincial_address, provincial_barangay, provincial_city_town, provincial_zip_code, provincial_region, number_of_children, children, businesses, gross_monthly_income, overall_remarks";
+
+export const numberedCoMakerColumns =
+  `id, ${coMakerColumns}, co_maker_number, created_at`;
 
 function optionalText(value: string | null) {
   const text = value?.trim();
@@ -66,6 +72,7 @@ function currency(value: number | string | null) {
 
 export function coMakerRowToDetails(row: LoanCoMakerRow): CoMakerDetails {
   return {
+    coMakerNumber: row.co_maker_number === 2 ? 2 : 1,
     fullName: row.full_name,
     dateOfBirth: optionalText(row.date_of_birth),
     civilStatus: optionalText(row.civil_status),

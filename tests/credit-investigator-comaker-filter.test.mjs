@@ -11,6 +11,7 @@ test("Credit Investigator receives only loans with a saved co-maker", () => {
   assert.match(page, /\.filter\(row => coMakersByLoanId\.has\(row\.id\)\)/);
   assert.match(
     page,
-    /loanRowToInvestigatorLoan\(row, coMakersByLoanId\.get\(row\.id\)\)/,
+    /loanRowToInvestigatorLoan\([\s\S]*row,[\s\S]*coMakersByLoanId\.get\(row\.id\),[\s\S]*secondCoMakersByLoanId\.get\(row\.id\)/,
   );
+  assert.match(page, /!loan\.requiresSecondCoMaker \|\|[\s\S]*Boolean\(loan\.secondCoMaker\)/);
 });

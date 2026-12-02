@@ -1,6 +1,7 @@
 import { cashFlowFieldLabels } from "./cash-flow";
 
 export type SubmissionStatus =
+  | "Open"
   | "Active"
   | "Approved"
   | "Pending"
@@ -8,6 +9,7 @@ export type SubmissionStatus =
   | "Inactive";
 
 export type CoMakerDetails = {
+  coMakerNumber?: 1 | 2;
   fullName: string;
   dateOfBirth?: string;
   civilStatus?: string;
@@ -38,7 +40,7 @@ export type CoMakerDetails = {
 };
 
 export type IdPictureMetadata = {
-  kind: "applicant_2x2" | "co_maker_2x2";
+  kind: "applicant_2x2" | "co_maker_2x2" | "co_maker_2_2x2";
   name: string;
   size: string;
   path: string;
@@ -58,6 +60,8 @@ export type Submission = {
   revisionDetails?: string;
   hasCoMaker?: boolean;
   coMaker?: CoMakerDetails;
+  secondCoMaker?: CoMakerDetails;
+  requiresSecondCoMaker?: boolean;
   details?: {
     firstName: string;
     middleName?: string;

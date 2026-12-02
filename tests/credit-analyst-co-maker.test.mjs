@@ -252,7 +252,7 @@ test("application and co-maker 2x2 pictures upload, persist, and preview", () =>
   assert.match(source, /kind === "applicant_2x2"/);
   assert.match(source, /picture=\{coMaker\.idPicture\}/);
   assert.match(actions, /idPictureFromSection\(personal, "applicant_2x2"\)/);
-  assert.match(actions, /idPictureFromSection\(personal, "co_maker_2x2"\)/);
+  assert.match(actions, /coMakerNumber === 2 \? "co_maker_2_2x2" : "co_maker_2x2"/);
   assert.match(actions, /id_pictures: JSON\.stringify/);
   assert.match(actions, /\.update\(\{ id_pictures:/);
   assert.match(migration, /grant update \(id_pictures\) on table public\.loans to authenticated/);

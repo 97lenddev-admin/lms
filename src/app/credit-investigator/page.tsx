@@ -13,6 +13,7 @@ import {
 import {
   coMakerColumns,
   coMakerRowToDetails,
+  numberedCoMakerColumns,
   type LoanCoMakerRow,
 } from "../credit-analyst/co-makers";
 
@@ -34,7 +35,7 @@ export default async function CreditInvestigatorPage() {
       )
       .order("created_at", { ascending: false });
 
-  const [initialLoansResult, investigationsResult, coMakersResult] = await Promise.all([
+  const [initialLoansResult, investigationsResult, initialCoMakersResult] = await Promise.all([
     loadLoans(investigatorLoanColumns),
     supabase
       .from("loan_credit_investigations")
@@ -42,9 +43,19 @@ export default async function CreditInvestigatorPage() {
       .eq("credit_investigator_id", user.id),
     supabase
       .from("loan_co_makers")
-      .select(coMakerColumns),
+      .select(numberedCoMakerColumns)
+      .order("co_maker_number", { ascending: true })
+      .order("created_at", { ascending: true }),
   ]);
   let loansResult = initialLoansResult;
+  let coMakersResult = initialCoMakersResult;
+
+  if (
+    coMakersResult.error &&
+    ["42703", "PGRST204"].includes(coMakersResult.error.code ?? "")
+  ) {
+    coMakersResult = await supabase.from("loan_co_makers").select(coMakerColumns);
+  }
 
   const submitterColumnUnavailable = Boolean(
     loansResult.error &&
@@ -59,19 +70,29 @@ export default async function CreditInvestigatorPage() {
   const investigationsByLoanId = new Map(
     ((investigationsResult.data ?? []) as LoanInvestigationRow[]).map(row => [row.loan_id, row]),
   );
-  const coMakersByLoanId = new Map(
-    ((coMakersResult.data ?? []) as LoanCoMakerRow[]).map(row => [
-      row.loan_id,
-      coMakerRowToDetails(row),
-    ]),
-  );
+  const coMakersByLoanId = new Map<string, ReturnType<typeof coMakerRowToDetails>>();
+  const secondCoMakersByLoanId = new Map<string, ReturnType<typeof coMakerRowToDetails>>();
+  for (const row of (coMakersResult.data ?? []) as LoanCoMakerRow[]) {
+    const details = coMakerRowToDetails(row);
+    if (row.co_maker_number === 2) secondCoMakersByLoanId.set(row.loan_id, details);
+    else if (!coMakersByLoanId.has(row.loan_id)) coMakersByLoanId.set(row.loan_id, details);
+  }
   const loans = ((loansResult.data ?? []) as unknown as InvestigatorLoanRow[])
     .filter(row => coMakersByLoanId.has(row.id))
     .map(row =>
       attachInvestigation(
-        loanRowToInvestigatorLoan(row, coMakersByLoanId.get(row.id)),
+        loanRowToInvestigatorLoan(
+          row,
+          coMakersByLoanId.get(row.id),
+          secondCoMakersByLoanId.get(row.id),
+        ),
         investigationsByLoanId.get(row.id),
       ),
+    )
+    .filter(loan =>
+      loan.claimStatus !== "open" ||
+      !loan.requiresSecondCoMaker ||
+      Boolean(loan.secondCoMaker),
     );
 
   return (

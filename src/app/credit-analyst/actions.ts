@@ -7,6 +7,7 @@ import type { CoMakerDetails, IdPictureMetadata, Submission } from "./data";
 import {
   coMakerColumns,
   coMakerRowToDetails,
+  numberedCoMakerColumns,
   type LoanCoMakerRow,
 } from "./co-makers";
 import { cashFlowFieldLabels, cashFlowFields } from "./cash-flow";
@@ -22,11 +23,15 @@ export type CreateCoMakerResult =
   | { ok: false; error: string };
 
 export type GetCoMakerResult =
-  | { ok: true; coMaker?: CoMakerDetails }
+  | { ok: true; coMaker?: CoMakerDetails; secondCoMaker?: CoMakerDetails }
   | { ok: false; error: string };
 
 export type GetCoMakersResult =
-  | { ok: true; coMakers: Record<string, CoMakerDetails> }
+  | {
+      ok: true;
+      coMakers: Record<string, CoMakerDetails>;
+      secondCoMakers: Record<string, CoMakerDetails>;
+    }
   | { ok: false; error: string };
 
 export type LoanDocumentResult =
@@ -249,26 +254,47 @@ export async function getLoanCoMaker(
     return { ok: false, error: "This loan is not linked to a database record." };
   }
 
-  const { data, error } = await supabase
+  const numberedResult = await supabase
     .from("loan_co_makers")
-    .select(coMakerColumns)
+    .select(numberedCoMakerColumns)
     .eq("loan_id", loanId)
-    .maybeSingle();
+    .order("co_maker_number", { ascending: true })
+    .order("created_at", { ascending: true });
+  let data = numberedResult.data as unknown as LoanCoMakerRow[] | null;
+  let error = numberedResult.error;
+  if (error && ["42703", "PGRST204"].includes(error.code ?? "")) {
+    const legacyResult = await supabase
+      .from("loan_co_makers")
+      .select(coMakerColumns)
+      .eq("loan_id", loanId);
+    data = legacyResult.data as unknown as LoanCoMakerRow[] | null;
+    error = legacyResult.error;
+  }
 
   if (error) {
     console.error("Unable to load loan co-maker", error);
     return { ok: false, error: "The co-maker details could not be loaded. Please try again." };
   }
 
-  const { data: loanPicture, error: pictureError } = data
+  const rows = data ?? [];
+  const { data: loanPicture, error: pictureError } = rows.length
     ? await supabase.from("loans").select("id_pictures").eq("id", loanId).maybeSingle()
     : { data: null, error: null };
   if (pictureError) console.error("Unable to load co-maker ID picture", pictureError);
-  const idPicture = idPictureDetails(loanPicture?.id_pictures).find(picture => picture.kind === "co_maker_2x2");
+  const pictures = idPictureDetails(loanPicture?.id_pictures);
+  const first = rows.find(row => row.co_maker_number !== 2);
+  const second = rows.find(row => row.co_maker_number === 2);
 
   return {
     ok: true,
-    coMaker: data ? { ...coMakerRowToDetails(data as LoanCoMakerRow), idPicture } : undefined,
+    coMaker: first ? {
+      ...coMakerRowToDetails(first),
+      idPicture: pictures.find(picture => picture.kind === "co_maker_2x2"),
+    } : undefined,
+    secondCoMaker: second ? {
+      ...coMakerRowToDetails(second),
+      idPicture: pictures.find(picture => picture.kind === "co_maker_2_2x2"),
+    } : undefined,
   };
 }
 
@@ -277,12 +303,28 @@ export async function getLoanCoMakers(
 ): Promise<GetCoMakersResult> {
   const { supabase } = await requireUserRole("Credit Analyst");
   const uniqueLoanIds = [...new Set(loanIds.filter(Boolean))];
-  if (!uniqueLoanIds.length) return { ok: true, coMakers: {} };
+  if (!uniqueLoanIds.length) return { ok: true, coMakers: {}, secondCoMakers: {} };
 
-  const [{ data, error }, { data: pictureRows, error: pictureError }] = await Promise.all([
-    supabase.from("loan_co_makers").select(coMakerColumns).in("loan_id", uniqueLoanIds),
-    supabase.from("loans").select("id, id_pictures").in("id", uniqueLoanIds),
-  ]);
+  const numberedResult = await supabase
+      .from("loan_co_makers")
+      .select(numberedCoMakerColumns)
+      .in("loan_id", uniqueLoanIds)
+      .order("co_maker_number", { ascending: true })
+      .order("created_at", { ascending: true });
+  let data = numberedResult.data as unknown as LoanCoMakerRow[] | null;
+  let error = numberedResult.error;
+  if (error && ["42703", "PGRST204"].includes(error.code ?? "")) {
+    const legacyResult = await supabase
+      .from("loan_co_makers")
+      .select(coMakerColumns)
+      .in("loan_id", uniqueLoanIds);
+    data = legacyResult.data as unknown as LoanCoMakerRow[] | null;
+    error = legacyResult.error;
+  }
+  const { data: pictureRows, error: pictureError } = await supabase
+    .from("loans")
+    .select("id, id_pictures")
+    .in("id", uniqueLoanIds);
 
   if (error) {
     console.error("Unable to refresh loan co-makers", error);
@@ -292,19 +334,23 @@ export async function getLoanCoMakers(
   const picturesByLoanId = new Map(
     (pictureRows ?? []).map(row => [
       String(row.id),
-      idPictureDetails(row.id_pictures).find(picture => picture.kind === "co_maker_2x2"),
+      idPictureDetails(row.id_pictures),
     ]),
   );
 
-  return {
-    ok: true,
-    coMakers: Object.fromEntries(
-      ((data ?? []) as LoanCoMakerRow[]).map(row => [
-        row.loan_id,
-        { ...coMakerRowToDetails(row), idPicture: picturesByLoanId.get(row.loan_id) },
-      ]),
-    ),
-  };
+  const coMakers: Record<string, CoMakerDetails> = {};
+  const secondCoMakers: Record<string, CoMakerDetails> = {};
+  for (const row of data ?? []) {
+    const details = {
+      ...coMakerRowToDetails(row),
+      idPicture: picturesByLoanId.get(row.loan_id)?.find(
+        picture => picture.kind === (row.co_maker_number === 2 ? "co_maker_2_2x2" : "co_maker_2x2"),
+      ),
+    };
+    if (row.co_maker_number === 2) secondCoMakers[row.loan_id] = details;
+    else coMakers[row.loan_id] = details;
+  }
+  return { ok: true, coMakers, secondCoMakers };
 }
 
 export async function createLoanApplication(
@@ -500,6 +546,7 @@ export async function createLoanApplication(
 export async function createLoanCoMaker(
   loanId: string,
   form: ApplicationFormData,
+  coMakerNumber: 1 | 2 = 1,
 ): Promise<CreateCoMakerResult> {
   const { supabase } = await requireUserRole("Credit Analyst");
   const personal = form["co-personal"] ?? {};
@@ -508,7 +555,10 @@ export async function createLoanCoMaker(
   const business = form["co-business"] ?? {};
   const remarks = form["co-remarks"] ?? {};
   const children = recordRows(form.__children);
-  const coMakerPicture = idPictureFromSection(personal, "co_maker_2x2");
+  const coMakerPicture = idPictureFromSection(
+    personal,
+    coMakerNumber === 2 ? "co_maker_2_2x2" : "co_maker_2x2",
+  );
   const presentAddressStatus = coMakerPresentAddressStatus(
     address["Present address"],
   );
@@ -606,7 +656,7 @@ export async function createLoanCoMaker(
     }
     previousIdPictures = loanRecord.id_pictures;
     const nextPictures = [
-      ...idPictureDetails(previousIdPictures).filter(picture => picture.kind !== "co_maker_2x2"),
+      ...idPictureDetails(previousIdPictures).filter(picture => picture.kind !== coMakerPicture.kind),
       coMakerPicture,
     ];
     const { data: updatedLoan, error: pictureError } = await supabase
@@ -625,6 +675,7 @@ export async function createLoanCoMaker(
     .from("loan_co_makers")
     .insert({
       loan_id: loanId,
+      co_maker_number: coMakerNumber,
       full_name: fullName,
       home_address: homeAddress,
       present_address: homeAddress,
@@ -637,7 +688,7 @@ export async function createLoanCoMaker(
         Object.entries(optionalFields).filter(([, value]) => value !== undefined),
       ),
     })
-    .select(coMakerColumns)
+    .select(numberedCoMakerColumns)
     .single();
 
   if (error) {
@@ -653,7 +704,10 @@ export async function createLoanCoMaker(
       return { ok: false, error: "The selected loan no longer exists." };
     }
     if (error.code === "23505") {
-      return { ok: false, error: "A co-maker is already attached to this loan." };
+      return { ok: false, error: coMakerNumber === 2 ? "A second co-maker is already attached to this loan." : "A co-maker is already attached to this loan." };
+    }
+    if (error.code === "42703" || error.code === "PGRST204") {
+      return { ok: false, error: "The second co-maker database migration has not been applied yet." };
     }
     if (error.code === "42501") {
       return { ok: false, error: "You do not have permission to add a co-maker." };

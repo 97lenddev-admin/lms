@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Image from "next/image";
 import type { UserProfileIdentity } from "@/lib/supabase/user-role";
-import { applicationSections, coMakerSections, FormSection, Submission, SubmissionStatus } from "./data";
+import { applicationSections, coMakerSections, FormSection, Submission, SubmissionStatus, type CoMakerDetails } from "./data";
 import { DesktopNavigation, MobileHeader, MobileNavigation } from "./navigation";
 import { createLoanApplication, createLoanCoMaker, createLoanDocumentViewUrl, deleteLoanDocument, getLoanCoMaker, getLoanCoMakers, uploadLoanDocument, uploadLoanIdPicture, type ApplicationFormData } from "./actions";
 import { applicationCashFlowToAnalysis, cashFlowDisplayLabels, cashFlowGroups } from "./cash-flow";
@@ -18,7 +18,7 @@ type Screen =
   | { type: "co-business-entry"; businessIndex?: number; loan: Submission }
   | { type: "review" }
   | { type: "co-maker"; loan: Submission }
-  | { type: "co-maker-view"; loan: Submission; returnTo: "dashboard" | "submission" }
+  | { type: "co-maker-view"; loan: Submission; coMaker: CoMakerDetails; returnTo: "dashboard" | "submission" }
   | { type: "co-section"; sectionId: string; loan: Submission }
   | { type: "co-child"; loan: Submission }
   | { type: "submission"; loan: Submission };
@@ -140,6 +140,7 @@ function latestBirthDate(minimumAge: number) {
 
 function StatusBadge({ status }: { status: SubmissionStatus }) {
   const style = {
+    Open: "border-[#86efac] bg-[#f0fdf4] text-[#15803d]",
     Active: "border-[#86efac] bg-[#f0fdf4] text-[#15803d]",
     Approved: "border-[#7dd3fc] bg-[#f0f9ff] text-[#0369a1]",
     Pending: "border-[#fde047] bg-[#fefce8] text-[#a16207]",
@@ -164,7 +165,7 @@ function PageShell({ children, title, desktopTitle, supportingText, back, action
   );
 }
 
-function Dashboard({ submissions, loadError, coMakerLoadingLoanId, draft, onNew, onResumeDraft, onDiscardDraft, onView, onCoMaker }: { submissions: Submission[]; loadError?: string; coMakerLoadingLoanId?: string; draft: ApplicationDraft | null; onNew: () => void; onResumeDraft: () => void; onDiscardDraft: () => void; onView: (loan: Submission) => void; onCoMaker: (loan: Submission) => void }) {
+function Dashboard({ submissions, loadError, coMakerLoadingLoanId, draft, onNew, onResumeDraft, onDiscardDraft, onView, onCoMaker, onSecondCoMaker }: { submissions: Submission[]; loadError?: string; coMakerLoadingLoanId?: string; draft: ApplicationDraft | null; onNew: () => void; onResumeDraft: () => void; onDiscardDraft: () => void; onView: (loan: Submission) => void; onCoMaker: (loan: Submission) => void; onSecondCoMaker: (loan: Submission) => void }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"All" | SubmissionStatus>("All");
   const [page, setPage] = useState(1);
@@ -199,7 +200,7 @@ function Dashboard({ submissions, loadError, coMakerLoadingLoanId, draft, onNew,
             <input value={query} onChange={e => { setQuery(e.target.value); setPage(1); }} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder="Search" />
           </label>
           <select value={filter} onChange={e => { setFilter(e.target.value as typeof filter); setPage(1); }} className="hidden h-10 min-w-0 w-full rounded-lg border border-[#d4d4d4] bg-white px-3 text-sm text-[#404040] shadow-[0_1px_2px_rgba(0,0,0,0.05)] outline-none focus:border-[#e11d48] focus:ring-2 focus:ring-[#e11d48]/10 lg:block">
-            {["All", "Active", "Approved", "Pending", "Rejected", "Inactive"].map(value => <option key={value}>{value}</option>)}
+            {["All", "Open", "Active", "Approved", "Pending", "Rejected", "Inactive"].map(value => <option key={value}>{value}</option>)}
           </select>
           <button onClick={onNew} className={`${primaryButton} hidden gap-1 lg:inline-flex lg:w-[165px]`}><Image src="/credit-analyst/icons/plus-white.svg" alt="" width={20} height={20} />New Application</button>
         </div>
@@ -223,15 +224,15 @@ function Dashboard({ submissions, loadError, coMakerLoadingLoanId, draft, onNew,
 
         {submissions.length > 0 && <div className="mt-6 hidden overflow-x-auto rounded-xl border border-[#e5e5e5] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03)] lg:block">
           <table className="w-full min-w-[1072px] table-fixed border-collapse text-left text-sm">
-            <colgroup><col className="w-[112px]"/><col className="w-[190px]"/><col className="w-[126px]"/><col className="w-[100px]"/><col className="w-[154px]"/><col className="w-[120px]"/><col className="w-[270px]"/></colgroup>
+            <colgroup><col className="w-[112px]"/><col className="w-[190px]"/><col className="w-[126px]"/><col className="w-[100px]"/><col className="w-[154px]"/><col className="w-[120px]"/><col className="w-[390px]"/></colgroup>
             <thead className="h-11 bg-[#fafafa] text-xs uppercase text-[#737373]"><tr>{["Loan ID", "Name", "Amount", "Term", "Date submitted", "Status", "Action"].map(h => <th className="px-6 py-3 font-semibold" key={h}>{h === "Date submitted" ? <button type="button" onClick={() => { setDateSort(current => current === "desc" ? "asc" : "desc"); setPage(1); }} className="inline-flex items-center gap-1 whitespace-nowrap text-left uppercase" aria-label={`Sort by date submitted${dateSort ? ` ${dateSort === "asc" ? "ascending" : "descending"}` : ""}`}>Date submitted <Image className={dateSort === "asc" ? "rotate-180" : ""} src="/credit-analyst/icons/arrow-down.svg" alt="" width={12} height={12} /></button> : h}</th>)}</tr></thead>
-            <tbody>{paginated.map(loan => <tr key={loan.id} className="h-[72px] border-t border-[#e5e5e5] text-[#404040]"><td className="whitespace-nowrap px-6">{loan.id}</td><td className="min-w-0 px-6"><span className="block truncate" title={loan.name}>{loan.name}</span></td><td className="whitespace-nowrap px-6">{loan.amount}</td><td className="whitespace-nowrap px-6">{loan.term}</td><td className="whitespace-nowrap px-6">{loan.submitted}</td><td className="whitespace-nowrap px-6"><StatusBadge status={loan.status} /></td><td className="px-6"><div className="flex flex-nowrap gap-3"><button onClick={() => onView(loan)} className={`${secondaryButton} h-9 gap-2 px-3`}><Image src="/credit-analyst/icons/eye.svg" alt="" width={20} height={20} />View</button><button disabled={coMakerLoadingLoanId === loan.id} onClick={() => onCoMaker(loan)} className={`${secondaryButton} h-9 gap-2 px-3 disabled:cursor-wait disabled:opacity-60`}><Image src={loan.coMaker ? "/credit-analyst/icons/eye.svg" : "/credit-analyst/icons/user-plus.svg"} alt="" width={20} height={20} />{coMakerLoadingLoanId === loan.id ? "Loading…" : loan.coMaker ? "Co-maker" : "Add"}</button></div></td></tr>)}</tbody>
+            <tbody>{paginated.map(loan => <tr key={loan.id} className="h-[72px] border-t border-[#e5e5e5] text-[#404040]"><td className="whitespace-nowrap px-6">{loan.id}</td><td className="min-w-0 px-6"><span className="block truncate" title={loan.name}>{loan.name}</span></td><td className="whitespace-nowrap px-6">{loan.amount}</td><td className="whitespace-nowrap px-6">{loan.term}</td><td className="whitespace-nowrap px-6">{loan.submitted}</td><td className="whitespace-nowrap px-6"><StatusBadge status={loan.status} /></td><td className="px-6"><div className="flex flex-nowrap gap-3"><button onClick={() => onView(loan)} className={`${secondaryButton} h-9 gap-2 px-3`}><Image src="/credit-analyst/icons/eye.svg" alt="" width={20} height={20} />View</button><button disabled={coMakerLoadingLoanId === loan.id} onClick={() => onCoMaker(loan)} className={`${secondaryButton} h-9 gap-2 px-3 disabled:cursor-wait disabled:opacity-60`}><Image src={loan.coMaker ? "/credit-analyst/icons/eye.svg" : "/credit-analyst/icons/user-plus.svg"} alt="" width={20} height={20} />{coMakerLoadingLoanId === loan.id ? "Loading…" : loan.coMaker ? "Co-maker" : "Add"}</button>{loan.requiresSecondCoMaker && <button disabled={coMakerLoadingLoanId === loan.id} onClick={() => onSecondCoMaker(loan)} className={`${secondaryButton} h-9 gap-2 px-3 disabled:cursor-wait disabled:opacity-60`}><Image src={loan.secondCoMaker ? "/credit-analyst/icons/eye.svg" : "/credit-analyst/icons/user-plus.svg"} alt="" width={20} height={20} />{loan.secondCoMaker ? "Second co-maker" : "Add second co-maker"}</button>}</div></td></tr>)}</tbody>
           </table>
           <div className="flex h-16 min-w-[1072px] items-center border-t border-[#e5e5e5] px-6 text-sm text-[#404040]"><span>Page {page} of {pageCount}</span><select className="ml-3 h-9 rounded-lg border border-[#d4d4d4] bg-white px-3 text-sm"><option>10 per page</option></select><button disabled={page === 1} onClick={() => setPage(current => Math.max(1, current - 1))} className={`${secondaryButton} ml-auto h-9 disabled:cursor-not-allowed disabled:opacity-50`}>Previous</button><button disabled={page === pageCount} onClick={() => setPage(current => Math.min(pageCount, current + 1))} className={`${secondaryButton} ml-3 h-9 disabled:cursor-not-allowed disabled:opacity-50`}>Next</button></div>
         </div>}
 
         <div className="mt-3 flex flex-col gap-3 lg:hidden">
-          {filtered.map(loan => <article key={loan.id} className="overflow-hidden rounded-xl border border-[#e5e5e5] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03)]"><div className="p-3"><div className="flex items-start"><div className="min-w-0 flex-1"><h2 className="font-medium text-[#525252]">{loan.name}</h2><p className="mt-1 text-xs text-[#737373]">{loan.id} · {loan.amount}</p><p className="mt-1 text-xs text-[#737373]">Submitted {loan.submitted}</p></div><StatusBadge status={loan.status} /></div></div><div className="flex gap-4 border-t border-[#e5e5e5] px-4 py-3 text-sm font-semibold text-[#be123c]"><button onClick={() => onView(loan)}>View</button><button disabled={coMakerLoadingLoanId === loan.id} onClick={() => onCoMaker(loan)} className="disabled:cursor-wait disabled:opacity-60">{coMakerLoadingLoanId === loan.id ? "Loading…" : loan.coMaker ? "Co-maker" : "Add"}</button></div></article>)}
+          {filtered.map(loan => <article key={loan.id} className="overflow-hidden rounded-xl border border-[#e5e5e5] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03)]"><div className="p-3"><div className="flex items-start"><div className="min-w-0 flex-1"><h2 className="font-medium text-[#525252]">{loan.name}</h2><p className="mt-1 text-xs text-[#737373]">{loan.id} · {loan.amount}</p><p className="mt-1 text-xs text-[#737373]">Submitted {loan.submitted}</p></div><StatusBadge status={loan.status} /></div></div><div className="flex flex-wrap gap-4 border-t border-[#e5e5e5] px-4 py-3 text-sm font-semibold text-[#be123c]"><button onClick={() => onView(loan)}>View</button><button disabled={coMakerLoadingLoanId === loan.id} onClick={() => onCoMaker(loan)} className="disabled:cursor-wait disabled:opacity-60">{coMakerLoadingLoanId === loan.id ? "Loading…" : loan.coMaker ? "Co-maker" : "Add"}</button>{loan.requiresSecondCoMaker && <button disabled={coMakerLoadingLoanId === loan.id} onClick={() => onSecondCoMaker(loan)} className="disabled:cursor-wait disabled:opacity-60">{loan.secondCoMaker ? "Second co-maker" : "Add second co-maker"}</button>}</div></article>)}
         </div>
       </div>
     </main>
@@ -1111,6 +1112,7 @@ export default function CreditAnalystApp({ userProfile, initialSubmissions, load
   const [submitting, setSubmitting] = useState(false);
   const [coMakerError, setCoMakerError] = useState("");
   const [coMakerSubmitting, setCoMakerSubmitting] = useState(false);
+  const [activeCoMakerNumber, setActiveCoMakerNumber] = useState<1 | 2>(1);
   const [coMakerLoadingLoanId, setCoMakerLoadingLoanId] = useState<string>();
   const [coMakerLoadError, setCoMakerLoadError] = useState("");
   const [showMobileCoMakerConfirmation, setShowMobileCoMakerConfirmation] = useState(false);
@@ -1132,7 +1134,12 @@ export default function CreditAnalystApp({ userProfile, initialSubmissions, load
       setSubmissions(current => current.map(loan => {
         if (!loan.databaseId) return loan;
         const coMaker = result.coMakers[loan.databaseId];
-        return { ...loan, hasCoMaker: Boolean(coMaker), coMaker };
+        return {
+          ...loan,
+          hasCoMaker: Boolean(coMaker),
+          coMaker,
+          secondCoMaker: result.secondCoMakers[loan.databaseId],
+        };
       }));
     });
 
@@ -1168,7 +1175,8 @@ export default function CreditAnalystApp({ userProfile, initialSubmissions, load
     setEditingDraft(false);
     setScreen({ type: "application" });
   };
-  const startCoMaker = (loan: Submission) => {
+  const startCoMaker = (loan: Submission, coMakerNumber: 1 | 2 = 1) => {
+    setActiveCoMakerNumber(coMakerNumber);
     setCoMakerFormData({});
     setCompletedCoMakerSections(new Set());
     setStartedCoMakerSections(new Set());
@@ -1183,7 +1191,7 @@ export default function CreditAnalystApp({ userProfile, initialSubmissions, load
   ) => {
     if (coMakerLoadingLoanId) return;
     if (!loan.databaseId) {
-      if (loan.coMaker) setScreen({ type: "co-maker-view", loan, returnTo });
+      if (loan.coMaker) setScreen({ type: "co-maker-view", loan, coMaker: loan.coMaker, returnTo });
       else startCoMaker(loan);
       return;
     }
@@ -1200,18 +1208,55 @@ export default function CreditAnalystApp({ userProfile, initialSubmissions, load
         ...loan,
         hasCoMaker: Boolean(result.coMaker),
         coMaker: result.coMaker,
+        secondCoMaker: result.secondCoMaker,
       };
       setSubmissions(current => current.map(item =>
         item.databaseId === loan.databaseId ? freshLoan : item,
       ));
 
       if (result.coMaker) {
-        setScreen({ type: "co-maker-view", loan: freshLoan, returnTo });
+        setScreen({ type: "co-maker-view", loan: freshLoan, coMaker: result.coMaker, returnTo });
       } else {
         startCoMaker(freshLoan);
       }
     }).catch(() => {
       setCoMakerLoadError("The co-maker details could not be loaded. Please try again.");
+    }).finally(() => setCoMakerLoadingLoanId(undefined));
+  };
+  const openSecondCoMaker = (
+    loan: Submission,
+    returnTo: "dashboard" | "submission",
+  ) => {
+    if (coMakerLoadingLoanId) return;
+    if (!loan.databaseId) {
+      if (loan.secondCoMaker) setScreen({ type: "co-maker-view", loan, coMaker: loan.secondCoMaker, returnTo });
+      else startCoMaker(loan, 2);
+      return;
+    }
+
+    setCoMakerLoadingLoanId(loan.id);
+    setCoMakerLoadError("");
+    void getLoanCoMaker(loan.databaseId).then(result => {
+      if (!result.ok) {
+        setCoMakerLoadError(result.error);
+        return;
+      }
+      const freshLoan = {
+        ...loan,
+        hasCoMaker: Boolean(result.coMaker),
+        coMaker: result.coMaker,
+        secondCoMaker: result.secondCoMaker,
+      };
+      setSubmissions(current => current.map(item =>
+        item.databaseId === loan.databaseId ? freshLoan : item,
+      ));
+      if (result.secondCoMaker) {
+        setScreen({ type: "co-maker-view", loan: freshLoan, coMaker: result.secondCoMaker, returnTo });
+      } else {
+        startCoMaker(freshLoan, 2);
+      }
+    }).catch(() => {
+      setCoMakerLoadError("The co-borrower details could not be loaded. Please try again.");
     }).finally(() => setCoMakerLoadingLoanId(undefined));
   };
   const persistDraft = (desktopDraft?: DesktopDraftData) => {
@@ -1298,7 +1343,7 @@ export default function CreditAnalystApp({ userProfile, initialSubmissions, load
 
     setCoMakerSubmitting(true);
     setCoMakerError("");
-    const result = await createLoanCoMaker(loan.databaseId, form);
+    const result = await createLoanCoMaker(loan.databaseId, form, activeCoMakerNumber);
     setCoMakerSubmitting(false);
 
     if (!result.ok) {
@@ -1306,11 +1351,9 @@ export default function CreditAnalystApp({ userProfile, initialSubmissions, load
       return result.error;
     }
 
-    const savedLoan = {
-      ...loan,
-      hasCoMaker: true,
-      coMaker: result.coMaker,
-    };
+    const savedLoan = activeCoMakerNumber === 2
+      ? { ...loan, secondCoMaker: result.coMaker }
+      : { ...loan, hasCoMaker: true, coMaker: result.coMaker };
     setSubmissions(current =>
       current.map(item => item.databaseId === loan.databaseId ? savedLoan : item),
     );
@@ -1341,7 +1384,7 @@ export default function CreditAnalystApp({ userProfile, initialSubmissions, load
     updatedAt: draft?.updatedAt ?? "",
   };
   let content: ReactNode;
-  if (screen.type === "dashboard") content = <Dashboard submissions={submissions} loadError={loadError} coMakerLoadingLoanId={coMakerLoadingLoanId} draft={draft} onNew={startNewApplication} onResumeDraft={resumeDraft} onDiscardDraft={discardDraft} onView={loan => setScreen({ type: "submission", loan })} onCoMaker={loan => openCoMaker(loan, "dashboard")} />;
+  if (screen.type === "dashboard") content = <Dashboard submissions={submissions} loadError={loadError} coMakerLoadingLoanId={coMakerLoadingLoanId} draft={draft} onNew={startNewApplication} onResumeDraft={resumeDraft} onDiscardDraft={discardDraft} onView={loan => setScreen({ type: "submission", loan })} onCoMaker={loan => openCoMaker(loan, "dashboard")} onSecondCoMaker={loan => openSecondCoMaker(loan, "dashboard")} />;
   else if (screen.type === "application") content = (
     <PageShell title={[applicationFormData.personal?.["First name"], applicationFormData.personal?.["Last name"]].filter(Boolean).join(" ") || "New application"} desktopTitle="New loan application" supportingText="Fill in the client's details and submit for review." back={() => setMobileConfirmationAction("cancel-application")} action={<button type="button" onClick={() => setMobileConfirmationAction("discard-application")} className="text-sm font-semibold text-[#be123c]">Discard</button>}>
       <div className="lg:hidden">
@@ -1355,8 +1398,8 @@ export default function CreditAnalystApp({ userProfile, initialSubmissions, load
   else if (screen.type === "child") content = <ChildForm values={childData} onFieldChange={(field, value) => setChildData(current => ({ ...current, [field]: value }))} onBack={() => setScreen({ type: "section", sectionId: "personal" })} onDone={() => { setChildAdded(true); setScreen({ type: "section", sectionId: "personal" }); }} />;
   else if (screen.type === "business") { const businessIndex = screen.businessIndex; content = <BusinessForm number={(businessIndex ?? businesses.length) + 1} values={businessIndex === undefined ? {} : businesses[businessIndex] ?? {}} onBack={() => setScreen({ type: "section", sectionId: "business" })} onRemove={() => { if (businessIndex !== undefined) setBusinesses(current => current.filter((_, index) => index !== businessIndex)); setScreen({ type: "section", sectionId: "business" }); }} onSave={business => { setBusinesses(current => businessIndex === undefined ? [...current, business] : current.map((item, index) => index === businessIndex ? business : item)); addToSet(setStartedApplicationSections, startedApplicationSections, "business"); setScreen({ type: "section", sectionId: "business" }); }} />; }
   else if (screen.type === "review") content = <Review values={applicationFormData} error={submitError} pending={submitting} onBack={() => setScreen({ type: "application" })} onSubmit={submitApplication} />;
-  else if (screen.type === "co-maker-view") content = <CoMakerDetailsView loan={screen.loan} onBack={() => setScreen(screen.returnTo === "submission" ? { type: "submission", loan: screen.loan } : { type: "dashboard" })} />;
-  else if (screen.type === "co-maker") content = <PageShell title="Add co-maker" desktopTitle="Add co-maker" supportingText="Fill in the co-maker's details for this loan application." back={() => setMobileConfirmationAction("cancel-co-maker")} action={<button type="button" onClick={() => setMobileConfirmationAction("cancel-co-maker")} className="text-sm font-semibold text-[#be123c]">Cancel</button>}><div className="lg:hidden"><Checklist coMaker sections={coMakerSections} sectionData={coMakerFormData} completedIds={completedCoMakerSections} startedIds={startedCoMakerSections} error={coMakerError} pending={coMakerSubmitting} onSection={sectionId => setScreen({ type: "co-section", sectionId, loan: screen.loan })} onReview={() => setShowMobileCoMakerConfirmation(true)} /></div><DesktopCoMakerForm loan={screen.loan} onCancel={() => setScreen({ type: "dashboard" })} onSave={form => submitCoMaker(screen.loan, form)} />{showMobileCoMakerConfirmation && <SubmitConfirmationModal title="Add this co-maker?" description={`This will add the co-maker to ${screen.loan.id} — ${screen.loan.name}. The saved co-maker details will be read-only. This cannot be undone.`} confirmLabel="Add co-maker" pending={coMakerSubmitting} onCancel={() => setShowMobileCoMakerConfirmation(false)} onConfirm={() => { setShowMobileCoMakerConfirmation(false); void submitCoMaker(screen.loan, { ...coMakerFormData, __children: encodedRows(Object.keys(coMakerChildData).length ? [coMakerChildData] : []), __businesses: encodedRows(coBorrowerBusinesses) }); }} />}</PageShell>;
+  else if (screen.type === "co-maker-view") content = <CoMakerDetailsView loan={{ ...screen.loan, coMaker: screen.coMaker }} onBack={() => setScreen(screen.returnTo === "submission" ? { type: "submission", loan: screen.loan } : { type: "dashboard" })} />;
+  else if (screen.type === "co-maker") content = <PageShell title={activeCoMakerNumber === 2 ? "Add second co-maker" : "Add co-maker"} desktopTitle={activeCoMakerNumber === 2 ? "Add second co-maker" : "Add co-maker"} supportingText={`Fill in the ${activeCoMakerNumber === 2 ? "second co-maker's" : "co-maker's"} details for this loan application.`} back={() => setMobileConfirmationAction("cancel-co-maker")} action={<button type="button" onClick={() => setMobileConfirmationAction("cancel-co-maker")} className="text-sm font-semibold text-[#be123c]">Cancel</button>}><div className="lg:hidden"><Checklist coMaker sections={coMakerSections} sectionData={coMakerFormData} completedIds={completedCoMakerSections} startedIds={startedCoMakerSections} error={coMakerError} pending={coMakerSubmitting} onSection={sectionId => setScreen({ type: "co-section", sectionId, loan: screen.loan })} onReview={() => setShowMobileCoMakerConfirmation(true)} /></div><DesktopCoMakerForm loan={screen.loan} onCancel={() => setScreen({ type: "dashboard" })} onSave={form => submitCoMaker(screen.loan, form)} />{showMobileCoMakerConfirmation && <SubmitConfirmationModal title={activeCoMakerNumber === 2 ? "Add this second co-maker?" : "Add this co-maker?"} description={`This will add the ${activeCoMakerNumber === 2 ? "second co-maker" : "co-maker"} to ${screen.loan.id} — ${screen.loan.name}. The saved details will be read-only. This cannot be undone.`} confirmLabel={activeCoMakerNumber === 2 ? "Add second co-maker" : "Add co-maker"} pending={coMakerSubmitting} onCancel={() => setShowMobileCoMakerConfirmation(false)} onConfirm={() => { setShowMobileCoMakerConfirmation(false); void submitCoMaker(screen.loan, { ...coMakerFormData, __children: encodedRows(Object.keys(coMakerChildData).length ? [coMakerChildData] : []), __businesses: encodedRows(coBorrowerBusinesses) }); }} />}</PageShell>;
   else if (screen.type === "co-section") content = <SectionForm section={coMakerSections.find(item => item.id === screen.sectionId)!} values={coMakerFormData[screen.sectionId] ?? {}} businesses={coBorrowerBusinesses} onFieldChange={(field, value) => { updateSectionData(setCoMakerFormData, screen.sectionId, field, value); addToSet(setStartedCoMakerSections, startedCoMakerSections, screen.sectionId); }} onBack={() => setScreen({ type: "co-maker", loan: screen.loan })} onDone={() => { addToSet(setCompletedCoMakerSections, completedCoMakerSections, screen.sectionId); setScreen({ type: "co-maker", loan: screen.loan }); }} onChild={() => setScreen({ type: "co-child", loan: screen.loan })} onBusiness={businessIndex => setScreen({ type: "co-business-entry", businessIndex, loan: screen.loan })} />;
   else if (screen.type === "co-child") content = <ChildForm values={coMakerChildData} onFieldChange={(field, value) => setCoMakerChildData(current => ({ ...current, [field]: value }))} onBack={() => setScreen({ type: "co-section", sectionId: "co-household", loan: screen.loan })} onDone={() => setScreen({ type: "co-section", sectionId: "co-household", loan: screen.loan })} />;
   else if (screen.type === "co-business-entry") { const businessIndex = screen.businessIndex; const loan = screen.loan; content = <BusinessForm number={(businessIndex ?? coBorrowerBusinesses.length) + 1} values={businessIndex === undefined ? {} : coBorrowerBusinesses[businessIndex] ?? {}} onBack={() => setScreen({ type: "co-section", sectionId: "co-business", loan })} onRemove={() => { if (businessIndex !== undefined) setCoBorrowerBusinesses(current => current.filter((_, index) => index !== businessIndex)); setScreen({ type: "co-section", sectionId: "co-business", loan }); }} onSave={business => { setCoBorrowerBusinesses(current => businessIndex === undefined ? [...current, business] : current.map((item, index) => index === businessIndex ? business : item)); addToSet(setStartedCoMakerSections, startedCoMakerSections, "co-business"); setScreen({ type: "co-section", sectionId: "co-business", loan }); }} />; }
